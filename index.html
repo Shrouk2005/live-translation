@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ترجمة فورية</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;background:#0d141b;color:#eef2f6;font-family:system-ui,sans-serif}
+header,footer{display:flex;gap:10px;justify-content:center;padding:12px}
+select,button{font:inherit;border:0;border-radius:40px;padding:12px 20px;background:#1c232c;color:#eef2f6}
+main{flex:1;overflow:auto;padding:0 14px;width:100%;max-width:720px;margin:auto;display:flex;flex-direction:column;gap:12px}
+article{padding:12px 16px;border-radius:18px;max-width:88%;flex-shrink:0}
+article p{margin:4px 0;unicode-bidi:plaintext}
+.p1{align-self:flex-start;background:#12354a}
+.p2{align-self:flex-end;background:#3d2a47}
+.src{color:#b6c2cf;font-size:.95rem}
+.out{font-size:1.5rem}
+#pending{text-align:center;color:#a9b4c0;margin:6px 12px;min-height:1.4em;unicode-bidi:plaintext}
+#b1{background:#4cc2ff;color:#04202e}
+#b2{background:#d9a2f0;color:#2a0f36}
+button.on{outline:4px solid #ff5a4a}
+</style>
+</head>
+<body>
+<header>
+<select id="lang" aria-label="اللغة الأجنبية">
+<option value="en-US">الإنجليزية</option>
+<option value="tr-TR">التركية</option>
+<option value="fr-FR">الفرنسية</option>
+<option value="ko-KR">الكورية</option>
+<option value="hi-IN">الهندية</option>
+<option value="es-ES">الإسبانية</option>
+</select>
+<button id="clear">مسح</button>
+</header>
+<main id="list"></main>
+<p id="pending" role="status">دوسي على زرار الشخص اللي هيتكلم</p>
+<footer>
+<button id="b1">الشخص الأول</button>
+<button id="b2">الشخص التاني (عربي)</button>
+</footer>
+<script>
+const $=id=>document.getElementById(id);
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let active=0,rec=null,pending='',translators={};
+
+async function translate(text,from,to){
+  if('Translator' in self){
+    try{
+      const k=from+to;
+      translators[k]??=Translator.create({sourceLanguage:from,targetLanguage:to});
+      return await (await translators[k]).translate(text);
+    }catch(e){delete translators[from+to]}
+  }
+  const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(text.slice(0,450))+'&langpair='+from+'|'+to);
+  const d=await r.json();
+  if(Number(d.responseStatus)!==200)throw new Error();
+  return d.responseData.translatedText;
+}
+function add(text,who){
+  const other=$('lang').value.split('-')[0];
+  const from=who===1?other:'ar',to=who===1?'ar':other;
+  let box=$('list').lastElementChild;
+  if(!box||box.className!=='p'+who){
+    box=document.createElement('article');box.className='p'+who;$('list').append(box);
+  }
+  const src=document.createElement('p'),out=document.createElement('p');
+  src.className='src';out.className='out';
+  src.textContent=text;out.textContent='...';
+  box.append(src,out);
+  const down=()=>$('list').scrollTop=$('list').scrollHeight;
+  down();
+  translate(text,from,to).then(t=>out.textContent=t)
+    .catch(()=>out.textContent='الترجمة ماوصلتش (النت أو الحد اليومي المجاني)')
+    .finally(down);
+}
+function flush(){
+  if(pending&&active)add(pending,active);
+  pending='';$('pending').textContent='';
+}
+function paint(){
+  $('b1').classList.toggle('on',active===1);
+  $('b2').classList.toggle('on',active===2);
+}
+function listen(){
+  if(!active||rec)return;
+  const who=active,r=new SR(),done={};
+  rec=r;
+  r.lang=who===1?$('lang').value:'ar-EG';
+  r.continuous=true;r.interimResults=true;
+  r.onresult=e=>{
+    if(r.stale)return;
+    const rest=[];
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      const words=e.results[i][0].transcript.trim().split(/\s+/);
+      const n=done[i]||0,final=e.results[i].isFinal;
+      let end=n;
+      if(final)end=words.length;
+      else if(words.length-n>=10)end=words.length-2;
+      if(end>n){add(words.slice(n,end).join(' '),who);done[i]=end}
+      if(!final)rest.push(...words.slice(done[i]||0));
+    }
+    pending=rest.join(' ');
+    $('pending').textContent=pending;
+  };
+  r.onerror=e=>{
+    if(['not-allowed','service-not-allowed','audio-capture','network'].includes(e.error)){
+      active=0;paint();
+      $('pending').textContent=e.error==='network'?'مفيش اتصال بالنت':'المايك مقفول، اسمحي بيه من المتصفح';
+    }
+  };
+  r.onend=()=>{rec=null;if(!r.stale)flush();setTimeout(listen,200)};
+  r.start();
+}
+function press(who){
+  if(!SR){$('pending').textContent='افتحي البرنامج في Google Chrome';return}
+  flush();
+  active=active===who?0:who;
+  paint();
+  if(rec){rec.stale=true;rec.abort()}else listen();
+}
+$('b1').onclick=()=>press(1);
+$('b2').onclick=()=>press(2);
+$('lang').onchange=()=>active&&press(active);
+$('clear').onclick=()=>{$('list').innerHTML=''};
+</script>
+</body>
+</html>
