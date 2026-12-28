@@ -73,7 +73,7 @@ function add(text,who){
   const down=()=>$('list').scrollTop=$('list').scrollHeight;
   down();
   translate(text,from,to).then(t=>out.textContent=t)
-    .catch(()=>out.textContent='الترجمة ماوصلتش (النت أو الحد اليومي المجاني)')
+    .catch(()=>out.textContent=('الترجمة ماوصلتش')
     .finally(down);
 }
 function flush(){
